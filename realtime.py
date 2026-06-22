@@ -55,7 +55,7 @@ def get_progress_bar(current, total, rms):
 
 def main():
     parser = argparse.ArgumentParser(description="Interval-based Real-Time Speech-to-Text using OpenAI Whisper")
-    parser.add_argument("-m", "--model", type=str, default="base", choices=["tiny", "base", "small", "medium", "large"], help="Whisper model size (default: tiny)")
+    parser.add_argument("-m", "--model", type=str, default="tiny", choices=["tiny", "base", "small", "medium", "large"], help="Whisper model size (default: tiny)")
     parser.add_argument("-l", "--language", type=str, default=None, help="Target language (e.g., 'en', 'th'). Auto-detects if not specified.")
     parser.add_argument("-i", "--interval", type=float, default=5.0, help="Listen interval duration in seconds (default: 5.0)")
     parser.add_argument("--device", type=int, default=None, help="Audio input device ID (optional)")
@@ -124,18 +124,13 @@ def main():
                         rms = np.sqrt(np.mean(block**2))
                         
                         # Render progress bar
-                        percent = len(audio_blocks) / blocks_needed
-                        p_bars = int(percent * 10)
-                        progress = "=" * p_bars + "-" * (10 - p_bars)
-                        vol_bars = int(min(rms / 0.05, 1.0) * 5)
-                        vol_meter = "!" * vol_bars + "." * (5 - vol_bars)
-                        
-                        sys.stdout.write(f"\r\033[KListening... [{progress}] [Vol: {vol_meter}] {current_duration:.1f}s / {args.interval:.1f}s")
+                        progress_bar = get_progress_bar(len(audio_blocks), blocks_needed, rms)
+                        sys.stdout.write(f"\r\033[KListening... {progress_bar} {current_duration:.1f}s / {args.interval:.1f}s")
                         sys.stdout.flush()
                     except queue.Empty:
                         continue
                 
-                # 5 seconds recorded. Convert and process transcription
+                # Interval recorded. Convert and process transcription
                 sys.stdout.write(f"\r\033[KProcessing transcription...")
                 sys.stdout.flush()
                 
@@ -148,7 +143,8 @@ def main():
                 if not args.language and args.focus:
                     try:
                         audio_padded = whisper.pad_or_trim(audio_data)
-                        mel = whisper.log_mel_spectrogram(audio_padded).to(model.device)
+                        n_mels = getattr(model.dims, 'n_mels', 80)
+                        mel = whisper.log_mel_spectrogram(audio_padded, n_mels=n_mels).to(model.device)
                         _, probs = model.detect_language(mel)
                         
                         focus_langs = [lang.strip().lower() for lang in args.focus.split(",")]

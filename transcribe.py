@@ -3,6 +3,7 @@ import sys
 import argparse
 import whisper
 import numpy as np
+import torch
 
 # Dynamically set up FFmpeg path using imageio-ffmpeg
 try:
@@ -83,6 +84,7 @@ def record_audio(duration, samplerate=16000, device=None):
     except Exception as e:
         print(f"Recording failed: {e}", file=sys.stderr)
         sys.exit(1)
+
 def stream_audio(model, device=None, sample_rate=16000, language=None):
     """Streams audio from microphone and transcribes in real-time"""
     try:
@@ -112,7 +114,8 @@ def stream_audio(model, device=None, sample_rate=16000, language=None):
     print("\n--- Real-time Transcription ---")
     print("Listening... Press Ctrl+C to stop.\n")
 
-    audio_data = np.zeros(0, dtype=np.float32)
+    audio_blocks = []
+    current_length = 0
     silence_threshold = 0.015  # RMS threshold for silence detection
     
     options = {
@@ -125,11 +128,13 @@ def stream_audio(model, device=None, sample_rate=16000, language=None):
         while True:
             try:
                 # Retrieve audio from queue
-                chunk = audio_queue.get(timeout=1.0)
-                audio_data = np.append(audio_data, chunk.flatten())
+                chunk = audio_queue.get(timeout=1.0).flatten()
+                audio_blocks.append(chunk)
+                current_length += len(chunk)
                 
                 # Transcribe if we have at least 1 second of audio
-                if len(audio_data) >= sample_rate * 1.0:
+                if current_length >= sample_rate * 1.0:
+                    audio_data = np.concatenate(audio_blocks)
                     # Check the RMS of the last 1 second to see if user paused speaking
                     last_sec = audio_data[-sample_rate:]
                     rms = np.sqrt(np.mean(last_sec**2))
@@ -140,12 +145,15 @@ def stream_audio(model, device=None, sample_rate=16000, language=None):
                         text = result["text"].strip()
                         if text:
                             print(f"\r{text}\033[K")
-                        audio_data = np.zeros(0, dtype=np.float32)
+                        audio_blocks = []
+                        current_length = 0
                     else:
                         # Limit the rolling buffer size to 15 seconds to keep transcription fast
                         if len(audio_data) > sample_rate * 15:
                             # Keep only the last 7.5 seconds
                             audio_data = audio_data[-int(sample_rate * 7.5):]
+                            audio_blocks = [audio_data]
+                            current_length = len(audio_data)
                         
                         result = model.transcribe(audio_data, **options)
                         text = result["text"].strip()
@@ -215,7 +223,6 @@ def main():
 
     # Transcribe
     print("Transcribing...")
-    import torch
     options = {
         "fp16": torch.cuda.is_available()
     }

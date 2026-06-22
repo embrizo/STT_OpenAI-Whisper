@@ -2,6 +2,8 @@
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
+if "%1"=="" goto :gui
+if "%1"=="--gui" goto :gui
 if "%1"=="--realtime" goto :realtime
 if "%1"=="-rt" goto :realtime
 
@@ -18,4 +20,8 @@ if "!args!"=="--realtime" set "args="
 if "!args!"=="-rt" set "args="
 
 .\venv\Scripts\python.exe -u realtime.py !args!
+exit /b
 
+:gui
+start "" .\venv\Scripts\pythonw.exe gui.py
+exit /b
